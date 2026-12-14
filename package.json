@@ -1,0 +1,12 @@
+{
+  "name": "dsh-zhs-discuss",
+  "version": "1.3.0",
+  "private": true,
+  "description": "智慧树课程讨论区用户脚本的离线回归测试",
+  "scripts": {
+    "check": "node --check dsh-zhs-discuss.user.js && node --check tests/run.js",
+    "test": "npm run check && node tests/run.js"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": { "playwright-core": "1.66.0" }
+}

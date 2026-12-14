@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>模拟课程 · 问答</title>
+<style>
+  body{margin:40px;font:16px/2 system-ui;background:#f3f6fa;color:#233954}
+  main{background:white;max-width:720px;border-radius:18px;padding:24px}
+  .tab-item,.question-content{cursor:pointer;padding:8px}
+  .active{color:#156e65}
+  .el-message{background:white;color:#10705d}
+  .questionDialog textarea{width:90%;height:100px}
+  .up-btn.set-btn{background:#116e65;color:white}
+</style>
+<main></main>
+<script>
+  // 由测试运行器注入合成场景。这个页面不使用网络、真实账号或课程数据。
+  const cfg = /*scenario*/ {};
+  const data = { a: '如何观察种子发芽？', b: '怎样记录叶片的变化？', c: '如何保持土壤湿度？' };
+  if (cfg.identical) data.c = data.b;
+  const sample = '可以每天在固定时间拍照，把变化写进观察表，再比较几天的记录。';
+  const app = document.querySelector('main');
+  const count = name => Number(localStorage.getItem('test.' + name) || 0);
+  const add = name => localStorage.setItem('test.' + name, count(name) + 1);
+  const path = location.hash.split('?')[0].split('/');
+  const course = path[3], id = path[4];
+  const base = location.origin + location.pathname;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  window.calls = [];
+  const gm = {};
+  window.GM_getValue = (k, fallback) => gm[k] ?? fallback;
+  window.GM_setValue = (k, v) => { gm[k] = v; };
+  window.GM_xmlhttpRequest = opts => {
+    const post = opts.method === 'POST';
+    const params = post ? JSON.parse(opts.data) : {};
+    window.calls.push({ url: opts.url, keys: Object.keys(params).sort(), title: params.title,
+      type: params.type, anonymous: opts.anonymous, redirect: opts.redirect, headers: Object.keys(opts.headers),
+      correctSecret: params.token === 'demo' });
+    if (post) add('requests');
+    const timer = setTimeout(() => {
+      if (post && cfg.network) return opts.onerror();
+      if (post && cfg.timeout) return opts.ontimeout();
+      const status = post && cfg.reject ? 403 : 200;
+      const body = !post ? { ok: !cfg.unhealthy } :
+        cfg.reject ? { code: 1, msg: 'TEST_PRIVATE_DIAGNOSTIC' } : { code: 0, data: { answer: cfg.answer ?? sample } };
+      opts.onload({ status, finalUrl: opts.url, responseText: cfg.badJSON ? 'bad' : JSON.stringify(body) });
+    }, post ? (cfg.latency ?? 35) : 12);
+    return { abort() { clearTimeout(timer); add('aborts'); opts.onabort(); } };
+  };
+  function toast(text, style = 'success') {
+    const box = document.createElement('div');
+    box.className = 'el-message el-message--' + style;
+    const span = document.createElement('span');
+    span.className = 'el-message__content';
+    span.textContent = text;
+    box.append(span);
+    document.body.append(box);
+  }
+  if (!id) {
+    app.className = 'qa-list-container';
+    app.innerHTML = '<div class="tab-container"><span class="tab-item active"><span class="tab-name">热门</span></span>' +
+      '<span class="tab-item"><span class="tab-name">精华</span></span></div><article></article>';
+    const list = document.querySelector('article');
+    function render(ids) {
+      list.textContent = '';
+      for (const key of ids) {
+        const item = document.createElement('div');
+        item.className = 'question-item';
+        if (cfg.withId) item.dataset.qid = key;
+        const label = document.createElement('div');
+        label.className = 'question-content';
+        label.textContent = data[key];
+        label.onclick = () => {
+          add('opened');
+          const detail = '#/web/questionDetail/' + (cfg.otherCourse ? 'other' : course) + '/' + key + '?recruitId=demo';
+          if (cfg.asyncOpen) return setTimeout(() => window.open(base + detail, '_blank'), 60);
+          window.open(base + detail, '_blank');
+        };
+        item.append(label);
+        list.append(item);
+      }
+    }
+    const tabs = [...document.querySelectorAll('.tab-item')];
+    tabs.forEach((tab, index) => tab.onclick = () => {
+      tabs.forEach(t => t.classList.toggle('active', t === tab));
+      render(index ? ['a', 'b', 'c'] : (cfg.list || ['b']));
+    });
+    render(cfg.list || ['b']);
+  } else {
+    app.className = 'questionDetail-div';
+    app.innerHTML = '<div class="question-content"></div><button class="my-answer-btn">我来回答</button>' +
+      '<div class="questionDialog" hidden><div class="comment-input"><textarea></textarea></div>' +
+      '<button class="up-btn">立即发布</button></div>';
+    const title = app.querySelector('.question-content');
+    title.textContent = (cfg.mismatch ? '另一道完全不同的题目' : data[id]) + ' 3,350回答 632 围观';
+    const open = app.querySelector('.my-answer-btn');
+    const dialog = app.querySelector('.questionDialog');
+    const ta = app.querySelector('textarea');
+    const pub = app.querySelector('.up-btn');
+    if (id === 'a' || cfg.noButton) open.hidden = true;
+    if (cfg.draft) ta.value = '原有草稿';
+    if (cfg.oldSuccess) toast('发布成功');
+    if (cfg.ban) {
+      const flag = document.createElement('div');
+      flag.className = 'bannedDialog';
+      flag.textContent = '限制发言';
+      document.body.append(flag);
+    }
+    open.onclick = () => { dialog.hidden = false; };
+    ta.oninput = () => { pub.classList.toggle('set-btn', !cfg.noEnable && ta.value.trim().length >= 4); };
+    pub.onclick = async () => {
+      add('clicks');
+      if (cfg.captcha) {
+        const panel = document.createElement('div');
+        panel.className = 'yidun_panel';
+        panel.textContent = '等待手动验证';
+        document.body.append(panel);
+        await wait(600);
+        panel.remove();
+      }
+      await wait(cfg.postDelay ?? 70);
+      dialog.hidden = true;
+      if (cfg.noMessage) return;
+      if (cfg.negative) return toast('未发布成功');
+      if (cfg.fail) return toast('发布失败，请稍后重试', 'error');
+      add('posted');
+      toast('发布成功');
+    };
+  }
+</script>
+<!--script-->
+</html>
